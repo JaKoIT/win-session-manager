@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>Win Session Manager</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; display: flex; flex-direction: row; height: 100vh; width: 100vw; overflow: hidden; }
+
+  /* Sidebar */
+  #sidebar { width: 300px; min-width: 300px; background: #16213e; border-right: 1px solid #0f3460; display: flex; flex-direction: column; padding-top: 4px; }
+
+  #search-box { padding: 12px; border-bottom: 1px solid #0f3460; }
+  #search { width: 100%; padding: 8px 12px; background: #0f3460; border: 1px solid #533483; border-radius: 6px; color: #e0e0e0; font-size: 13px; outline: none; }
+  #search:focus { border-color: #e94560; }
+  #tree { flex: 1; overflow-y: auto; padding: 8px 0; overflow-x: hidden; }
+
+  .group-header { display: flex; align-items: center; padding: 8px 12px; cursor: pointer; font-size: 13px; font-weight: 600; color: #a0a0b0; text-transform: uppercase; letter-spacing: 0.5px; user-select: none; }
+  .group-header:hover { background: #0f3460; }
+  .group-arrow { margin-right: 8px; transition: transform 0.2s; font-size: 10px; }
+  .group-arrow.open { transform: rotate(90deg); }
+  .group-actions { margin-left: auto; display: none; gap: 4px; }
+  .group-header:hover .group-actions { display: flex; }
+  .icon-btn { background: none; border: none; color: #a0a0b0; cursor: pointer; padding: 2px 4px; border-radius: 3px; font-size: 12px; }
+  .icon-btn:hover { background: #533483; color: #fff; }
+
+  .group-children { display: none; }
+  .group-children.open { display: block; }
+
+  .host-item { display: flex; align-items: center; padding: 7px 12px 7px 28px; cursor: pointer; font-size: 13px; border-left: 2px solid transparent; overflow: hidden; }
+  .host-item:hover { background: #0f3460; border-left-color: #533483; }
+  .host-item.active { background: #0f3460; border-left-color: #e94560; }
+  .host-protocol { font-size: 10px; padding: 1px 5px; border-radius: 3px; margin-right: 8px; font-weight: 600; min-width: 30px; text-align: center; }
+  .proto-rdp { background: #0f3460; color: #4fc3f7; }
+  .proto-ssh { background: #1a3a1a; color: #81c784; }
+  .proto-ps { background: #3a1a3a; color: #ce93d8; }
+  .host-name { flex: 1; }
+  .host-status { width: 8px; height: 8px; border-radius: 50%; background: #444; margin-left: 6px; }
+  .host-status.online { background: #81c784; }
+  .host-status.offline { background: #e57373; }
+
+  #sidebar-footer { padding: 8px; border-top: 1px solid #0f3460; display: flex; gap: 6px; }
+  .footer-btn { flex: 1; padding: 6px 4px; background: #0f3460; border: 1px solid #533483; border-radius: 6px; color: #e0e0e0; cursor: pointer; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .footer-btn:hover { background: #533483; }
+
+  /* Main */
+  #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+  #toolbar { padding: 9px 16px 10px 16px; background: #16213e; border-bottom: 1px solid #0f3460; display: flex; align-items: center; gap: 8px; }
+  #toolbar h2 { font-size: 15px; font-weight: 600; flex: 1; color: #e0e0e0; }
+  .action-btn { padding: 7px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 500; }
+  .btn-connect { background: #e94560; color: #fff; }
+  .btn-connect:hover { background: #c73652; }
+  .btn-edit { background: #0f3460; color: #e0e0e0; border: 1px solid #533483; }
+  .btn-edit:hover { background: #533483; }
+  .btn-delete { background: transparent; color: #e57373; border: 1px solid #e57373; }
+  .btn-delete:hover { background: #e57373; color: #fff; }
+
+  #content { flex: 1; padding: 24px; overflow-y: auto; }
+  #welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #555; }
+  #welcome h1 { font-size: 28px; margin-bottom: 8px; color: #333; }
+
+  .detail-card { background: #16213e; border: 1px solid #0f3460; border-radius: 10px; padding: 24px; max-width: 600px; }
+  .detail-card h3 { font-size: 18px; margin-bottom: 20px; color: #e0e0e0; }
+  .field-row { display: flex; margin-bottom: 14px; align-items: center; }
+  .field-label { width: 140px; font-size: 13px; color: #a0a0b0; }
+  .field-value { flex: 1; font-size: 13px; color: #e0e0e0; }
+  .field-value.mono { font-family: 'Consolas', monospace; background: #0f3460; padding: 4px 8px; border-radius: 4px; }
+  .notes-box { background: #0f3460; border-radius: 6px; padding: 10px; font-size: 13px; color: #a0a0b0; margin-top: 8px; min-height: 60px; }
+  .last-connected { font-size: 12px; color: #666; margin-top: 16px; }
+
+  /* Modal */
+  #modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 100; align-items: center; justify-content: center; }
+  #modal-overlay.show { display: flex; }
+  #modal { background: #16213e; border: 1px solid #533483; border-radius: 10px; padding: 28px; width: 480px; max-height: 90vh; overflow-y: auto; }
+  #modal h3 { font-size: 16px; margin-bottom: 20px; color: #e0e0e0; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 12px; color: #a0a0b0; margin-bottom: 6px; }
+  .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 8px 12px; background: #0f3460; border: 1px solid #533483; border-radius: 6px; color: #e0e0e0; font-size: 13px; outline: none; }
+  .form-group input:focus, .form-group select:focus { border-color: #e94560; }
+  .form-group textarea { resize: vertical; min-height: 80px; font-family: 'Segoe UI', sans-serif; }
+  .form-group select option { background: #16213e; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+  .btn-cancel { padding: 8px 20px; background: #0f3460; border: 1px solid #533483; border-radius: 6px; color: #e0e0e0; cursor: pointer; font-size: 13px; }
+  .btn-save { padding: 8px 20px; background: #e94560; border: none; border-radius: 6px; color: #fff; cursor: pointer; font-size: 13px; font-weight: 500; }
+  .btn-save:hover { background: #c73652; }
+
+  #toast { position: fixed; bottom: 20px; right: 20px; background: #533483; color: #fff; padding: 10px 20px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity 0.3s; z-index: 200; }
+  #toast.show { opacity: 1; }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #533483; border-radius: 3px; }
+
+  /* Setup Modal */
+  #setup-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 300; align-items: center; justify-content: center; }
+  #setup-overlay.show { display: flex; }
+  #setup-modal { background: #16213e; border: 1px solid #533483; border-radius: 10px; padding: 32px; width: 500px; }
+  #setup-modal h2 { font-size: 18px; margin-bottom: 8px; color: #e0e0e0; }
+  #setup-modal p { font-size: 13px; color: #a0a0b0; margin-bottom: 24px; }
+  .setup-step { margin-bottom: 20px; }
+  .setup-step label { display: block; font-size: 12px; color: #a0a0b0; margin-bottom: 8px; }
+  .file-row { display: flex; gap: 8px; }
+  .file-row input { flex: 1; padding: 8px 12px; background: #0f3460; border: 1px solid #533483; border-radius: 6px; color: #e0e0e0; font-size: 13px; outline: none; }
+  .browse-btn { padding: 8px 14px; background: #533483; border: none; border-radius: 6px; color: #fff; cursor: pointer; font-size: 13px; }
+  .browse-btn:hover { background: #6a44a0; }
+  #setup-status { font-size: 12px; margin-top: 12px; min-height: 18px; }
+  #setup-status.error { color: #e57373; }
+  #setup-status.ok { color: #81c784; }
+
+  /* Context Menu */
+  #context-menu { display: none; position: fixed; background: #16213e; border: 1px solid #533483; border-radius: 6px; padding: 4px 0; z-index: 500; min-width: 160px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
+  #context-menu.show { display: block; }
+  .ctx-item { padding: 8px 16px; font-size: 13px; cursor: pointer; color: #e0e0e0; }
+  .ctx-item:hover { background: #0f3460; }
+  .ctx-item.danger { color: #e57373; }
+  .ctx-item.separator { border-top: 1px solid #0f3460; margin-top: 4px; padding-top: 8px; }
+
+  /* Help Modal */
+  #help-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 400; align-items: center; justify-content: center; }
+  #help-overlay.show { display: flex; }
+  #help-modal { background: #16213e; border: 1px solid #533483; border-radius: 10px; padding: 32px; width: 700px; max-height: 85vh; overflow-y: auto; }
+  #help-modal h2 { font-size: 18px; margin-bottom: 24px; color: #e0e0e0; }
+  .help-section { margin-bottom: 8px; border: 1px solid #0f3460; border-radius: 6px; overflow: hidden; }
+  .help-section-header { padding: 12px 16px; background: #0f3460; cursor: pointer; font-size: 13px; font-weight: 600; color: #e0e0e0; display: flex; justify-content: space-between; align-items: center; }
+  .help-section-header:hover { background: #533483; }
+  .help-section-body { display: none; padding: 16px; font-size: 13px; color: #a0a0b0; line-height: 1.7; }
+  .help-section-body.open { display: block; }
+  .help-section-body h4 { color: #e0e0e0; margin-bottom: 8px; margin-top: 12px; font-size: 13px; }
+  .help-section-body h4:first-child { margin-top: 0; }
+  .help-section-body code { background: #0f3460; padding: 2px 6px; border-radius: 3px; font-family: Consolas, monospace; color: #4fc3f7; font-size: 12px; }
+  .help-section-body a { color: #4fc3f7; text-decoration: none; }
+  .help-section-body a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div id="search-box">
+    <input type="text" id="search" placeholder="Search host..." oninput="filterHosts(this.value)">
+  </div>
+  <div id="tree"></div>
+  <div id="sidebar-footer">
+    <button class="footer-btn" onclick="openAddGroup()">+ Group</button>
+    <button class="footer-btn" onclick="openAddHost()">+ Host</button>
+    <button class="footer-btn" onclick="exportAll()">Export</button>
+    <button class="footer-btn" onclick="importConfig()">Import</button>
+    <button class="footer-btn" onclick="document.getElementById('setup-overlay').classList.add('show')" title="KeePassXC Settings">
+      <span id="keepass-indicator" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#444;margin-right:6px;vertical-align:middle;"></span>KeePass
+    </button>
+  </div>
+</div>
+
+<div id="main">
+  <div id="toolbar">
+    <h2 id="toolbar-title">Win Session Manager</h2>
+    <div id="toolbar-actions" style="display:none">
+      <button class="action-btn btn-connect" onclick="connectSelected()">Connect</button>
+      <button class="action-btn btn-edit" onclick="editSelected()">Edit</button>
+      <button class="action-btn btn-delete" onclick="deleteSelected()">Delete</button>
+    </div>
+    <button class="action-btn btn-edit" onclick="document.getElementById('help-overlay').classList.add('show')" style="margin-left:auto;">?</button>
+  </div>
+  <div id="content">
+    <div id="welcome">
+      <h1>Win Session Manager</h1>
+      <p>Select a host from the sidebar or add a new one</p>
+    </div>
+    <div id="host-detail" style="display:none"></div>
+  </div>
+</div>
+
+<!-- Setup Dialog -->
+<div id="setup-overlay">
+  <div id="setup-modal">
+    <h2>KeePassXC Setup</h2>
+    <p>One-time configuration — credentials are stored encrypted.</p>
+    <div class="setup-step">
+      <label>KeePassXC Database (.kdbx)</label>
+      <div class="file-row">
+        <input type="text" id="setup-kdbx-path" placeholder="Path to .kdbx file...">
+        <button class="browse-btn" onclick="browseKdbx()">Browse</button>
+      </div>
+    </div>
+    <div class="setup-step">
+      <label>Master Password</label>
+      <input type="password" id="setup-master-pw" placeholder="Enter master password..." style="width:100%;padding:8px 12px;background:#0f3460;border:1px solid #533483;border-radius:6px;color:#e0e0e0;font-size:13px;outline:none;">
+    </div>
+    <div id="setup-status"></div>
+    <div class="modal-actions" style="margin-top:24px;">
+      <button class="btn-cancel" onclick="skipSetup()">Skip</button>
+      <button class="btn-save" onclick="saveSetup()">Save & Test</button>
+    </div>
+  </div>
+</div>
+
+<div id="context-menu"></div>
+
+<!-- Help Dialog -->
+<div id="help-overlay">
+  <div id="help-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;">
+      <h2 style="margin-bottom:0;">Help & FAQ</h2>
+      <button class="btn-cancel" onclick="document.getElementById('help-overlay').classList.remove('show')">Close</button>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">Getting Started <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>Set up KeePassXC</h4>
+        Open KeePassXC and enable browser integration under <code>Tools &gt; Settings &gt; Browser Integration</code>. Win Session Manager uses this to access your database.
+        <h4>Create your first group</h4>
+        Click <code>+ Group</code> in the bottom left and give it a name, e.g. "Servers" or "Domain Controllers".
+        <h4>Add your first host</h4>
+        Click <code>+ Host</code>, fill in name, host/IP and protocol. Optionally link a KeePassXC entry for automatic credentials.
+      </div>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">KeePassXC Integration <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>Why KeePassXC?</h4>
+        Passwords are never stored in plain text. Win Session Manager fetches credentials live from your KeePassXC database when you connect.
+        <h4>Naming entries correctly</h4>
+        Create one KeePassXC entry per admin user. You can assign multiple hosts to one entry. In Win Session Manager, search for the entry name when adding a host and select it.
+        <h4>KeePassXC not running</h4>
+        If KeePassXC is not running, the KeePass button in the bottom left shows a red dot. Connections will only work without automatic credentials. Open KeePassXC and unlock the database before connecting.
+        <h4>Re-run setup</h4>
+        Click the <code>KeePass</code> button in the bottom left to open the database configuration again, e.g. when setting up on a new machine.
+      </div>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">Connection Types <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>RDP</h4>
+        Opens a Remote Desktop connection via mstsc.exe. Credentials are automatically retrieved from KeePassXC and securely passed. Double-click a host or right-click &gt; Connect (RDP).
+        <h4>SSH</h4>
+        Opens a CMD window with an SSH connection. The password is automatically copied to the clipboard — paste it once with Ctrl+V when prompted. The clipboard is cleared after 30 seconds.
+        <h4>PowerShell / WinRM</h4>
+        Opens a PowerShell window with Enter-PSSession directly on the target host. Right-click an RDP host &gt; Connect (PowerShell). WinRM must be enabled on the target.
+      </div>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">Security <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>Data storage</h4>
+        Configuration is stored in <code>%APPDATA%\win-session-manager\hosts.json</code>. This includes hostnames, groups, KeePass entry paths and the encrypted KeePass master password. No plain text passwords.
+        <h4>DPAPI encryption</h4>
+        The KeePass master password is encrypted using Windows DPAPI. The encryption is tied to the current user's Windows login. Other users or other machines cannot decrypt the value.
+        <h4>RDP password handling</h4>
+        Passwords for RDP connections are temporarily written to an .rdp file, also DPAPI-encrypted. The file is not permanently stored after the connection is established.
+      </div>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">Import & Export <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>Export configuration</h4>
+        Click <code>Export</code> in the bottom left for all groups, or hover over a group and click the ↓ icon to export a single group. The file contains all hosts and settings but no passwords.
+        <h4>Set up on another machine</h4>
+        Export your configuration, copy the JSON file to the new machine and click <code>Import</code>. Then run the KeePassXC setup and enter the master password again.
+        <h4>Import logic</h4>
+        On import, existing groups are merged. Hosts with the same hostname are not duplicated.
+      </div>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">Troubleshooting <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>RDP certificate warning</h4>
+        When connecting to a server for the first time, Windows may show a security warning. Click Connect to proceed. The warning can be permanently suppressed via GPO.
+        <h4>KeePassXC not reachable</h4>
+        Make sure KeePassXC is open and the database is unlocked. Check under <code>Tools &gt; Settings &gt; Browser Integration</code> that integration is enabled.
+        <h4>Connection fails</h4>
+        Check if the host is reachable (green dot in the sidebar). Make sure RDP or WinRM is enabled on the target and the firewall allows the relevant ports.
+        <h4>Password not applied</h4>
+        Make sure KeePassXC is open and the linked entry contains the correct password. For SSH the password is in the clipboard — paste it once with Ctrl+V when prompted.
+      </div>
+    </div>
+
+    <div class="help-section">
+      <div class="help-section-header" onclick="toggleHelp(this)">About this project <span>▶</span></div>
+      <div class="help-section-body">
+        <h4>Open Source</h4>
+        Win Session Manager is free and open source, licensed under the MIT License.
+        <h4>GitHub</h4>
+        Source code, releases and issue tracker: <a href="#" onclick="window.api.openUrl('https://github.com/JaKoIT/win-session-manager')">github.com/JaKoIT/win-session-manager</a>
+        <h4>Version</h4>
+        1.0.0
+        <h4>Contributing</h4>
+        Contributions, bug reports and feature requests are welcome. Open an issue or pull request on GitHub.
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="modal-overlay">
+  <div id="modal">
+    <h3 id="modal-title">Add Host</h3>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn-save" onclick="saveModal()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let config = { groups: [] }
+let selectedHost = null
+let editingItem = null
+let modalMode = null
+
+async function browseKdbx() {
+  const path = await window.api.selectKdbx()
+  if (path) document.getElementById('setup-kdbx-path').value = path
+}
+
+async function saveSetup() {
+  const path = document.getElementById('setup-kdbx-path').value.trim()
+  const pw = document.getElementById('setup-master-pw').value
+  const status = document.getElementById('setup-status')
+
+  if (!path || !pw) {
+    status.className = 'error'
+    status.textContent = 'Please provide a file and password.'
+    return
+  }
+
+  status.className = ''
+  status.textContent = 'Testing connection...'
+
+  await window.api.saveKdbxPath(path)
+  const saved = await window.api.saveMasterPassword(pw)
+
+  if (!saved.success) {
+    status.className = 'error'
+    status.textContent = 'Error saving: ' + saved.error
+    return
+  }
+
+  const test = await window.api.keepassSearch('a')
+  if (test.success) {
+    status.className = 'ok'
+    status.textContent = 'Connection successful!'
+    config = await window.api.loadConfig()
+    setTimeout(() => {
+      document.getElementById('setup-overlay').classList.remove('show')
+    }, 1500)
+  } else {
+    status.className = 'error'
+    status.textContent = 'Error: ' + test.error
+  }
+}
+
+function skipSetup() {
+  document.getElementById('setup-overlay').classList.remove('show')
+}
+
+async function exportAll() {
+  const result = await window.api.exportConfig(null)
+  if (result.success) showToast('Export successful')
+  else if (result.error) showToast('Error: ' + result.error)
+}
+
+async function exportGroup(gi) {
+  const result = await window.api.exportConfig(gi)
+  if (result.success) showToast('Group exported')
+  else if (result.error) showToast('Error: ' + result.error)
+}
+
+async function importConfig() {
+  const result = await window.api.importConfig()
+  if (result.success) {
+    showToast(`Import successful: ${result.groups} group(s)`)
+    config = await window.api.loadConfig()
+    renderTree()
+  } else if (result.error) {
+    showToast('Error: ' + result.error)
+  }
+}
+
+async function init() {
+  config = await window.api.loadConfig()
+
+  const kdbxExists = config.kdbxPath
+    ? await window.api.checkFileExists(config.kdbxPath)
+    : false
+
+  if (!config.kdbxPath || !config.masterPasswordEncrypted || !kdbxExists) {
+    document.getElementById('setup-overlay').classList.add('show')
+  }
+
+  renderTree()
+  updateKeepassStatus()
+}
+
+async function updateKeepassStatus() {
+  const available = await window.api.keepassAvailable()
+  const indicator = document.getElementById('keepass-indicator')
+  if (indicator) {
+    indicator.title = available ? 'KeePassXC connected' : 'KeePassXC not reachable'
+    indicator.style.background = available ? '#81c784' : '#e57373'
+  }
+}
+
+function renderTree(filter = '') {
+  const tree = document.getElementById('tree')
+  tree.innerHTML = ''
+  config.groups.forEach((group, gi) => {
+    const hosts = group.hosts.filter(h =>
+      !filter || h.name.toLowerCase().includes(filter.toLowerCase()) ||
+      h.host.toLowerCase().includes(filter.toLowerCase())
+    )
+    if (filter && hosts.length === 0) return
+
+    const groupEl = document.createElement('div')
+    groupEl.draggable = true
+    groupEl.dataset.gi = gi
+    groupEl.addEventListener('dragstart', onGroupDragStart)
+    groupEl.addEventListener('dragover', onGroupDragOver)
+    groupEl.addEventListener('drop', onGroupDrop)
+    groupEl.addEventListener('dragend', onGroupDragEnd)
+    const isOpen = group.open !== false
+    groupEl.innerHTML = `
+      <div class="group-header" onclick="toggleGroup(${gi})">
+        <span class="group-arrow ${isOpen ? 'open' : ''}">▶</span>
+        ${group.name}
+        <div class="group-actions">
+          <button class="icon-btn" onclick="event.stopPropagation(); openAddHost(${gi})" title="Add host">+</button>
+          <button class="icon-btn" onclick="event.stopPropagation(); exportGroup(${gi})" title="Export group">↓</button>
+          <button class="icon-btn" onclick="event.stopPropagation(); deleteGroup(${gi})" title="Delete group">✕</button>
+        </div>
+      </div>
+      <div class="group-children ${isOpen ? 'open' : ''}" id="group-${gi}"></div>
+    `
+    tree.appendChild(groupEl)
+
+    const childContainer = groupEl.querySelector(`#group-${gi}`)
+    const sortedHosts = [...hosts].sort((a, b) => a.name.localeCompare(b.name))
+    sortedHosts.forEach((host) => {
+      const realHi = group.hosts.indexOf(host)
+      const item = document.createElement('div')
+      item.className = 'host-item' + (selectedHost && selectedHost.gi === gi && selectedHost.hi === realHi ? ' active' : '')
+      item.innerHTML = `
+        <span class="host-protocol proto-${host.protocol}">${host.protocol.toUpperCase()}</span>
+        <span class="host-name">${host.name}</span>
+        <span class="host-status" id="status-${gi}-${realHi}"></span>
+      `
+      item.onclick = () => selectHost(gi, realHi)
+      item.ondblclick = () => { selectHost(gi, realHi); connectSelected() }
+      item.oncontextmenu = (e) => showContextMenu(e, gi, realHi)
+      childContainer.appendChild(item)
+    })
+  })
+}
+
+function toggleGroup(gi) {
+  config.groups[gi].open = config.groups[gi].open === false ? true : false
+  saveConfig()
+  renderTree()
+}
+
+function selectHost(gi, hi) {
+  selectedHost = { gi, hi }
+  const host = config.groups[gi].hosts[hi]
+  document.getElementById('toolbar-title').textContent = host.name
+  document.getElementById('toolbar-actions').style.display = 'flex'
+  document.getElementById('welcome').style.display = 'none'
+  document.getElementById('host-detail').style.display = 'block'
+
+  const lastConn = host.lastConnected
+    ? new Date(host.lastConnected).toLocaleString('en-GB')
+    : 'Never connected'
+
+  document.getElementById('host-detail').innerHTML = `
+    <div class="detail-card">
+      <h3>${host.name}</h3>
+      <div class="field-row"><span class="field-label">Host / IP</span><span class="field-value mono">${host.host}</span></div>
+      <div class="field-row"><span class="field-label">Protocol</span><span class="field-value">${host.protocol.toUpperCase()}</span></div>
+      <div class="field-row"><span class="field-label">Username</span><span class="field-value mono">${host.username || '—'}</span></div>
+      <div class="field-row"><span class="field-label">Group</span><span class="field-value">${config.groups[gi].name}</span></div>
+      ${host.docUrl ? `<div class="field-row"><span class="field-label">Documentation</span><span class="field-value"><a href="#" onclick="window.api.openUrl('${host.docUrl}')" style="color:#4fc3f7;text-decoration:none;">${host.docUrl}</a></span></div>` : ''}
+      ${host.notes ? `<div class="field-row" style="align-items:flex-start"><span class="field-label">Notes</span><span class="field-value"><div class="notes-box">${host.notes}</div></span></div>` : ''}
+      <div class="last-connected">Last connected: ${lastConn}</div>
+    </div>
+  `
+  renderTree()
+  checkPing(gi, hi, host.host)
+}
+
+async function checkPing(gi, hi, host) {
+  const el = document.getElementById(`status-${gi}-${hi}`)
+  if (!el) return
+  const online = await window.api.pingHost(host)
+  el.className = 'host-status ' + (online ? 'online' : 'offline')
+}
+
+async function connectSelected() {
+  if (!selectedHost) return
+  const host = config.groups[selectedHost.gi].hosts[selectedHost.hi]
+  let result
+
+  if (host.protocol === 'rdp') {
+    result = await window.api.startRdp({
+      host: host.host,
+      username: host.username,
+      password: host.password || '',
+      keepassEntry: host.keepassEntry || ''
+    })
+  } else if (host.protocol === 'ssh') {
+    result = await window.api.startSsh({ host: host.host, username: host.username, keepassEntry: host.keepassEntry || '' })
+  } else if (host.protocol === 'ps') {
+    result = await window.api.startPs({ host: host.host, username: host.username, keepassEntry: host.keepassEntry || '' })
+  }
+
+  if (result && result.success) {
+    host.lastConnected = new Date().toISOString()
+    saveConfig()
+    selectHost(selectedHost.gi, selectedHost.hi)
+    showToast('Session started: ' + host.name)
+  } else {
+    showToast('Error: ' + (result && result.error ? result.error : 'Unknown'))
+  }
+}
+
+function editSelected() {
+  if (!selectedHost) return
+  const host = config.groups[selectedHost.gi].hosts[selectedHost.hi]
+  editingItem = { type: 'host', gi: selectedHost.gi, hi: selectedHost.hi }
+  modalMode = 'edit-host'
+  document.getElementById('modal-title').textContent = 'Edit Host'
+  showHostForm(host)
+  document.getElementById('modal-overlay').classList.add('show')
+}
+
+function deleteSelected() {
+  if (!selectedHost) return
+  const host = config.groups[selectedHost.gi].hosts[selectedHost.hi]
+  if (!confirm(`Delete host "${host.name}"?`)) return
+  config.groups[selectedHost.gi].hosts.splice(selectedHost.hi, 1)
+  selectedHost = null
+  document.getElementById('toolbar-title').textContent = 'Win Session Manager'
+  document.getElementById('toolbar-actions').style.display = 'none'
+  document.getElementById('welcome').style.display = 'flex'
+  document.getElementById('host-detail').style.display = 'none'
+  saveConfig()
+  renderTree()
+}
+
+function deleteGroup(gi) {
+  if (!confirm(`Delete group "${config.groups[gi].name}" and all its hosts?`)) return
+  config.groups.splice(gi, 1)
+  saveConfig()
+  renderTree()
+}
+
+function openAddGroup() {
+  modalMode = 'add-group'
+  document.getElementById('modal-title').textContent = 'Add Group'
+  document.getElementById('modal-body').innerHTML = `
+    <div class="form-group">
+      <label>Group Name</label>
+      <input type="text" id="f-group-name" placeholder="e.g. Domain Controllers">
+    </div>
+  `
+  document.getElementById('modal-overlay').classList.add('show')
+}
+
+function openAddHost(gi = null) {
+  modalMode = 'add-host'
+  editingItem = { gi: gi !== null ? gi : (config.groups.length > 0 ? 0 : null) }
+  document.getElementById('modal-title').textContent = 'Add Host'
+  showHostForm(null)
+  document.getElementById('modal-overlay').classList.add('show')
+}
+
+function showHostForm(host) {
+  const groupOptions = config.groups.map((g, i) =>
+    `<option value="${i}" ${editingItem && editingItem.gi === i ? 'selected' : ''}>${g.name}</option>`
+  ).join('')
+
+  document.getElementById('modal-body').innerHTML = `
+    <div class="form-group">
+      <label>Name</label>
+      <input type="text" id="f-name" placeholder="e.g. DC01" value="${host ? host.name : ''}">
+    </div>
+    <div class="form-group">
+      <label>Host / IP / FQDN</label>
+      <input type="text" id="f-host" placeholder="e.g. 192.168.1.10 or dc01.company.local" value="${host ? host.host : ''}">
+    </div>
+    <div class="form-group">
+      <label>Protocol</label>
+      <select id="f-protocol">
+        <option value="rdp" ${host && host.protocol === 'rdp' ? 'selected' : ''}>RDP</option>
+        <option value="ssh" ${host && host.protocol === 'ssh' ? 'selected' : ''}>SSH</option>
+        <option value="ps" ${host && host.protocol === 'ps' ? 'selected' : ''}>PowerShell (WinRM)</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Username</label>
+      <input type="text" id="f-username" placeholder="e.g. administrator or company\\admin" value="${host ? host.username || '' : ''}">
+    </div>
+    <div class="form-group">
+      <label>KeePass Entry</label>
+      <div style="display:flex;gap:8px;">
+        <input type="text" id="f-keepass-entry" placeholder="Search..." value="${host && host.keepassEntry ? host.keepassEntry : ''}" oninput="searchKeepass(this.value)">
+        <button type="button" class="browse-btn" onclick="searchKeepass(document.getElementById('f-keepass-entry').value)">Search</button>
+      </div>
+      <div id="keepass-results" style="margin-top:6px;"></div>
+    </div>
+    <div class="form-group">
+      <label>Or: Manual password (temporary, not saved)</label>
+      <input type="password" id="f-password" placeholder="Optional" value="">
+    </div>
+    <div class="form-group">
+      <label>Group</label>
+      <select id="f-group">${groupOptions}</select>
+    </div>
+    <div class="form-group">
+      <label>Notes</label>
+      <textarea id="f-notes" placeholder="e.g. RDP port 3390, role: Primary DC">${host ? host.notes || '' : ''}</textarea>
+    </div>
+    <div class="form-group">
+      <label>Documentation URL</label>
+      <input type="text" id="f-docurl" placeholder="e.g. https://wiki.company.local/server/dc01" value="${host ? host.docUrl || '' : ''}">
+    </div>
+  `
+}
+
+function saveModal() {
+  if (modalMode === 'add-group') {
+    const name = document.getElementById('f-group-name').value.trim()
+    if (!name) return showToast('Group name required')
+    config.groups.push({ name, open: true, hosts: [] })
+    saveConfig()
+    renderTree()
+    closeModal()
+    showToast('Group created')
+
+  } else if (modalMode === 'add-host' || modalMode === 'edit-host') {
+    const name = document.getElementById('f-name').value.trim()
+    const host = document.getElementById('f-host').value.trim()
+    const protocol = document.getElementById('f-protocol').value
+    const username = document.getElementById('f-username').value.trim()
+    const notes = document.getElementById('f-notes').value.trim()
+    const gi = parseInt(document.getElementById('f-group').value)
+
+    if (!name || !host) return showToast('Name and host are required')
+
+    const keepassEntry = document.getElementById('f-keepass-entry').value.trim()
+    const docUrl = document.getElementById('f-docurl').value.trim()
+    const hostObj = { name, host, protocol, username, notes, keepassEntry, docUrl }
+
+    if (modalMode === 'add-host') {
+      if (!config.groups[gi]) return showToast('No group selected')
+      config.groups[gi].hosts.push(hostObj)
+    } else {
+      const oldGi = editingItem.gi
+      const hi = editingItem.hi
+      if (oldGi !== gi) {
+        config.groups[oldGi].hosts.splice(hi, 1)
+        config.groups[gi].hosts.push(hostObj)
+        selectedHost = { gi, hi: config.groups[gi].hosts.length - 1 }
+      } else {
+        hostObj.lastConnected = config.groups[gi].hosts[hi].lastConnected
+        config.groups[gi].hosts[hi] = hostObj
+      }
+    }
+
+    saveConfig()
+    renderTree()
+    if (selectedHost) selectHost(selectedHost.gi, selectedHost.hi)
+    closeModal()
+    showToast(modalMode === 'add-host' ? 'Host created' : 'Host saved')
+  }
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('show')
+  modalMode = null
+  editingItem = null
+}
+
+function filterHosts(val) { renderTree(val) }
+
+function saveConfig() { window.api.saveConfig(config) }
+
+function showToast(msg) {
+  const t = document.getElementById('toast')
+  t.textContent = msg
+  t.classList.add('show')
+  setTimeout(() => t.classList.remove('show'), 3000)
+}
+
+let searchTimer = null
+let keepassDropdownOpen = false
+
+async function searchKeepass(term) {
+  if (!term || term.length < 2) {
+    document.getElementById('keepass-results').innerHTML = ''
+    return
+  }
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(async () => {
+    const result = await window.api.keepassSearch(term)
+    const container = document.getElementById('keepass-results')
+    if (!container) return
+    if (!result.success || result.entries.length === 0) {
+      container.innerHTML = '<div style="font-size:12px;color:#666;padding:6px;">No results</div>'
+      return
+    }
+    keepassDropdownOpen = true
+    container.innerHTML = result.entries.map(e =>
+      `<div data-entry="${e.replace(/"/g, '&quot;')}"
+        style="padding:8px 10px;background:#0f3460;border-radius:4px;margin-bottom:4px;cursor:pointer;font-size:13px;user-select:none;"
+        onmouseover="this.style.background='#533483'" onmouseout="this.style.background='#0f3460'">
+        ${e}
+      </div>`
+    ).join('')
+
+    container.querySelectorAll('div[data-entry]').forEach(el => {
+      el.addEventListener('mousedown', (ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        selectKeepassEntry(el.getAttribute('data-entry'))
+      })
+    })
+  }, 400)
+}
+
+function selectKeepassEntry(entry) {
+  const input = document.getElementById('f-keepass-entry')
+  if (input) input.value = entry
+  const container = document.getElementById('keepass-results')
+  if (container) container.innerHTML = ''
+  keepassDropdownOpen = false
+}
+
+let ctxTarget = null
+
+function showContextMenu(e, gi, hi) {
+  e.preventDefault()
+  ctxTarget = { gi, hi }
+  const host = config.groups[gi].hosts[hi]
+  const menu = document.getElementById('context-menu')
+
+  if (host.protocol === 'ssh') {
+    menu.innerHTML = `
+      <div class="ctx-item" onclick="ctxConnectSsh()">Connect (SSH)</div>
+      <div class="ctx-item separator" onclick="ctxEdit()">Edit</div>
+      <div class="ctx-item danger" onclick="ctxDelete()">Delete</div>
+    `
+  } else {
+    menu.innerHTML = `
+      <div class="ctx-item" onclick="ctxConnect('rdp')">Connect (RDP)</div>
+      <div class="ctx-item" onclick="ctxConnect('ps')">Connect (PowerShell)</div>
+      <div class="ctx-item separator" onclick="ctxEdit()">Edit</div>
+      <div class="ctx-item danger" onclick="ctxDelete()">Delete</div>
+    `
+  }
+
+  menu.style.left = e.clientX + 'px'
+  menu.style.top = e.clientY + 'px'
+  menu.classList.add('show')
+}
+
+function hideContextMenu() {
+  document.getElementById('context-menu').classList.remove('show')
+  ctxTarget = null
+}
+
+async function ctxConnect(protocol) {
+  const savedTarget = { ...ctxTarget }
+  hideContextMenu()
+  if (!savedTarget) return
+  const { gi, hi } = savedTarget
+  selectHost(gi, hi)
+  const host = config.groups[gi].hosts[hi]
+  let result
+  if (protocol === 'ps') {
+    result = await window.api.startPs({ host: host.host, username: host.username, keepassEntry: host.keepassEntry || '' })
+  } else {
+    result = await window.api.startRdp({ host: host.host, username: host.username, password: '', keepassEntry: host.keepassEntry || '' })
+  }
+  if (result && result.success) {
+    host.lastConnected = new Date().toISOString()
+    saveConfig()
+    selectHost(gi, hi)
+    showToast('Session started: ' + host.name)
+  } else {
+    showToast('Error: ' + (result && result.error ? result.error : 'Unknown'))
+  }
+}
+
+async function ctxConnectSsh() {
+  const savedTarget = { ...ctxTarget }
+  hideContextMenu()
+  if (!savedTarget) return
+  const { gi, hi } = savedTarget
+  selectHost(gi, hi)
+  const host = config.groups[gi].hosts[hi]
+  const result = await window.api.startSsh({ host: host.host, username: host.username, keepassEntry: host.keepassEntry || '' })
+  if (result && result.success) {
+    host.lastConnected = new Date().toISOString()
+    saveConfig()
+    selectHost(gi, hi)
+    showToast('SSH session started: ' + host.name)
+  } else {
+    showToast('Error: ' + (result && result.error ? result.error : 'Unknown'))
+  }
+}
+
+function ctxEdit() {
+  const savedTarget = { ...ctxTarget }
+  hideContextMenu()
+  if (!savedTarget) return
+  selectedHost = savedTarget
+  editSelected()
+}
+
+function ctxDelete() {
+  const savedTarget = { ...ctxTarget }
+  hideContextMenu()
+  if (!savedTarget) return
+  selectedHost = savedTarget
+  deleteSelected()
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#context-menu')) hideContextMenu()
+})
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('.host-item')) hideContextMenu()
+})
+
+let dragSrcGi = null
+
+function onGroupDragStart(e) {
+  dragSrcGi = parseInt(e.currentTarget.dataset.gi)
+  e.currentTarget.style.opacity = '0.5'
+}
+
+function onGroupDragOver(e) {
+  e.preventDefault()
+  e.dataTransfer.dropEffect = 'move'
+}
+
+function onGroupDrop(e) {
+  e.preventDefault()
+  const targetGi = parseInt(e.currentTarget.dataset.gi)
+  if (dragSrcGi === null || dragSrcGi === targetGi) return
+  const groups = config.groups
+  const moved = groups.splice(dragSrcGi, 1)[0]
+  groups.splice(targetGi, 0, moved)
+  saveConfig()
+  renderTree()
+}
+
+function onGroupDragEnd(e) {
+  e.currentTarget.style.opacity = '1'
+  dragSrcGi = null
+}
+
+function toggleHelp(header) {
+  const body = header.nextElementSibling
+  const arrow = header.querySelector('span')
+  const isOpen = body.classList.contains('open')
+  body.classList.toggle('open')
+  arrow.textContent = isOpen ? '▶' : '▼'
+}
+
+init()
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+{
+  "name": "rdpmanager",
+  "version": "1.0.0",
+  "description": "RDP/SSH/PS Session Manager",
+  "main": "main.js",
+  "scripts": {
+    "start": "set ELECTRON_SKIP_BINARY_DOWNLOAD=1 && electron .",
+    "build": "electron-builder"
+  },
+"build": {
+    "appId": "com.rdpmanager.app",
+    "productName": "RDP Manager",
+    "electronVersion": "42.3.0",
+    "win": {
+      "target": "portable",
+      "icon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "RDPManager-portable.exe"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "keepass.js",
+      "dpapi.js",
+      "package.json"
+    ],
+    "extraResources": []
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^42.3.0",
+    "electron-builder": "^26.0.12"
+  }
+}
